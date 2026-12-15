@@ -8,6 +8,10 @@
 #import "Settings.h"
 #import <CoreFoundation/CFPreferences.h>
 #import <CoreFoundation/CoreFoundation.h>
+#import <IOKit/hidsystem/IOHIDEventSystemClient.h>
+#import <IOKit/hidsystem/IOHIDServiceClient.h>
+#import <IOKit/hid/IOHIDProperties.h>
+#import <IOKit/hid/IOHIDUsageTables.h>
 
 #define kGesture @"Gesture"
 #define kCommand @"Command"
@@ -37,6 +41,48 @@ int enHanded;
 int enMMAll;
 int enMMHanded;
 int mmEdgeMode[4] = {1, 0, 0, 0}; // front edge is volume until the settings say otherwise
+float pointerSpeed, scrollSpeed = 1;
+
+// Sets every mouse's acceleration with the public HID client API (IOKit hidsystem/IOHIDServiceClient.h): the same
+// HIDMouseAcceleration value System Settings writes, 16.16 fixed point (3.0 read back as 196608 on 2026-12-02).
+// macOS can reset it when a mouse reconnects, so the app delegate calls this again every few seconds.
+void applyPointerSpeed(void) {
+    static int wasSet;
+    if (pointerSpeed <= 0 && !wasSet) return; // never touched: leave macOS's speed alone
+    double v = pointerSpeed;
+    if (v <= 0) { // turned off: hand back the System Settings speed
+        id sys = [[NSUserDefaults standardUserDefaults] objectForKey:@"com.apple.mouse.scaling"];
+        wasSet = 0;
+        if (!sys) return;
+        v = [sys doubleValue];
+    }
+    IOHIDEventSystemClientRef client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault);
+    if (!client) return;
+    CFArrayRef services = IOHIDEventSystemClientCopyServices(client);
+    NSNumber *fixed = [NSNumber numberWithLong:lround(v * 65536)];
+    for (id s in (NSArray *)services)
+        if (IOHIDServiceClientConformsTo((IOHIDServiceClientRef)s, kHIDPage_GenericDesktop, kHIDUsage_GD_Mouse))
+            IOHIDServiceClientSetProperty((IOHIDServiceClientRef)s, CFSTR(kIOHIDMouseAccelerationType), (CFNumberRef)fixed);
+    if (services) CFRelease(services);
+    CFRelease(client);
+    if (pointerSpeed > 0) wasSet = 1;
+}
+
+// Multiplies a scroll event's distance: whole lines (mouse wheels), and the fixed-point and pixel deltas that
+// Magic Mouse and trackpad scrolling carry. tests/scroll_speed.m checks all three read back scaled.
+void scaleScroll(CGEventRef event, double k) {
+    if (k == 1) return;
+    const CGEventField line[2] = {kCGScrollWheelEventDeltaAxis1, kCGScrollWheelEventDeltaAxis2},
+                       fixed[2] = {kCGScrollWheelEventFixedPtDeltaAxis1, kCGScrollWheelEventFixedPtDeltaAxis2},
+                       point[2] = {kCGScrollWheelEventPointDeltaAxis1, kCGScrollWheelEventPointDeltaAxis2};
+    for (int a = 0; a < 2; a++) {
+        int64_t l = CGEventGetIntegerValueField(event, line[a]);
+        double f = CGEventGetDoubleValueField(event, fixed[a]), p = CGEventGetDoubleValueField(event, point[a]);
+        CGEventSetIntegerValueField(event, line[a], llround(l * k));
+        CGEventSetDoubleValueField(event, fixed[a], f * k);
+        CGEventSetDoubleValueField(event, point[a], p * k);
+    }
+}
 
 //Character Recognition
 int enCharRegTP;
@@ -228,6 +274,10 @@ static int notSynchronize;
         NSArray *names = @[@"Front", @"Back", @"Left", @"Right"];
         for (int i = 0; i < 4; i++) { int m = [[edges objectForKey:names[i]] intValue]; mmEdgeMode[i] = m >= 0 && m <= 6 ? m : 0; }
     }
+    pointerSpeed = [[settings objectForKey:@"PointerSpeed"] floatValue];
+    scrollSpeed = [settings objectForKey:@"ScrollSpeed"] ? [[settings objectForKey:@"ScrollSpeed"] floatValue] : 1;
+    if (scrollSpeed <= 0) scrollSpeed = 1;
+    applyPointerSpeed();
 
     //Recognition
     enCharRegTP = [[settings objectForKey:@"enCharRegTP"] intValue];

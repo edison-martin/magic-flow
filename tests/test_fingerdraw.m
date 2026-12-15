@@ -263,6 +263,49 @@ int main(void) {
           expect("two-finger tap (right click)", "Right Click");
           reset(); for (int i = 0; i < 50; i++) frame(1, L_[0], &two, 1); idle(0.3, NULL, 0);
           expect("two fingers resting 0.5 s (no right click)", "(nothing)"); }
+        { // pinch: two fingers spread (zoom in, "Pinch out") or close (zoom out); sliding together is a swipe, no zoom
+          struct { const char *name, *want; float a0, a1, b0, b1, dy; } pc[] = {
+              {"pinch: fingers spread (zoom in)", "Pinch out", 0.45f, 0.35f, 0.55f, 0.65f, 0},
+              {"pinch: fingers close (zoom out)", "Pinch in", 0.35f, 0.45f, 0.65f, 0.55f, 0},
+              {"two fingers slide together (no zoom)", "(nothing)", 0.40f, 0.40f, 0.60f, 0.60f, 0.2f}};
+          for (int c = 0; c < 3; c++) {
+              reset();
+              for (int i = 0; i <= 30; i++) {
+                  float t = i / 30.0f;
+                  Finger d[2] = {touch(1, pc[c].a0 + (pc[c].a1 - pc[c].a0) * t, 0.5f + pc[c].dy * t),
+                                 touch(2, pc[c].b0 + (pc[c].b1 - pc[c].b0) * t, 0.5f + pc[c].dy * t)};
+                  mmPinch(d, 2); magicMouseFingerRecognizer(d, 2, now); now += FRAME;
+              }
+              mmPinch(NULL, 0); idle(0.3, NULL, 0);
+              expect(pc[c].name, pc[c].want);
+          }
+          expect_if(!isMMFingerRecognizing, "pinch: scroll unblocked after lift", "(nothing)");
+          // a wide spread runs into the grip edges and the back: the pinch keeps going (it was cut off there, 2026-11-30)
+          reset();
+          for (int i = 0; i <= 30; i++) {
+              float t = i / 30.0f;
+              Finger d[2] = {touch(1, 0.42f - 0.32f * t, 0.5f - 0.25f * t), touch(2, 0.58f + 0.32f * t, 0.5f)};
+              mmPinch(d, 2); magicMouseFingerRecognizer(d, 2, now); now += FRAME;
+          }
+          { double z = 0; mmPinch(NULL, 0); z = mmPinchSum; idle(0.3, NULL, 0);
+            expect_if(z > 1.2, "pinch: spread into the edges keeps zooming to the end", "Pinch out"); } }
+        { // ring finger resting on the right side (grip) while the index taps: a click, never Next/Previous Tab
+          Finger d[2] = {touch(1, 0.6, 0.5), touch(7, 0.9, 0.45)};
+          float cs = clickSpeed; clickSpeed = 0.25f; reset();
+          for (int i = 0; i < 30; i++) { gestureMagicMouseOneFixOneTap(&d[1], 1, now); now += FRAME; }
+          for (int i = 0; i < 6; i++) { gestureMagicMouseOneFixOneTap(d, 2, now); now += FRAME; }
+          for (int i = 0; i < 30; i++) { gestureMagicMouseOneFixOneTap(&d[1], 1, now); now += FRAME; }
+          clickSpeed = cs;
+          expect("index tap with ring finger resting on the side (no tab switch)", "(nothing)");
+          { Finger m[2] = {touch(1, 0.45, 0.5), touch(7, 0.6, 0.5)}; // middle finger resting on top: the real gesture
+            float cs2 = clickSpeed; clickSpeed = 0.25f; reset();
+            for (int i = 0; i < 30; i++) { gestureMagicMouseOneFixOneTap(&m[1], 1, now); now += FRAME; }
+            for (int i = 0; i < 6; i++) { gestureMagicMouseOneFixOneTap(m, 2, now); now += FRAME; }
+            for (int i = 0; i < 30; i++) { gestureMagicMouseOneFixOneTap(&m[1], 1, now); now += FRAME; }
+            clickSpeed = cs2;
+            expect("middle finger resting on top, index taps (tab gesture still works)", "Middle-Fix Index-Near-Tap"); }
+          reset(); idle(0.3, &d[1], 1); tap((P){0.6, 0.5}, &d[1], 1);
+          expect("index tap with ring finger resting on the side (click)", "Click"); }
         reset(); for (int i = 0; i < 200; i++) frame(1, L_[0], NULL, 0); stroke(L_, 3, 15, NULL, 0); idle(0.6, NULL, 0);
         expect("finger resting 2 s, then moves (scroll)", "(nothing)");
         reset(); hold(L_[0], NULL, 0); idle(0.6, NULL, 0);

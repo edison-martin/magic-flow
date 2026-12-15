@@ -183,6 +183,7 @@ static void trackpadRecognizerTwo(const Finger *data, int nFingers, double times
 static void trackpadRecognizerOne(const Finger *data, int nFingers, double timestamp);
 static int mouseRecognizer(float x, float y, int step);
 static void magicMouseFingerRecognizer(const Finger *data, int nFingers, double timestamp);
+static void mmPinch(const Finger *data, int nFingers);
 static void initChars(void);
 static void initNormPdf(void);
 static int isTrackpadRecognizing, isMouseRecognizing, isMMFingerRecognizing;
@@ -2750,7 +2751,13 @@ static void gestureMagicMouseMiddleClick(const Finger *data, int nFingers) {
                     || (nFingers == 1 && data[0].majorAxis > 10 && fabs(data[0].angle-1.5708) > 0.7854);
 }
 
-static int gestureMagicMouseOneFixOneTap(const Finger *data, int nFingers, double timestamp) {
+static int gestureMagicMouseOneFixOneTap(const Finger *all, int nAll, double timestamp) {
+    // A grip finger resting on the lower sides is not the "fixed" finger: tap to click ignores it the same way,
+    // so without this an index tap with the ring finger resting fired Next/Previous Tab as well as the click.
+    Finger data[nAll > 0 ? nAll : 1];
+    int nFingers = 0;
+    for (int i = 0; i < nAll; i++)
+        if (!((all[i].px <= 0.15 || all[i].px >= 0.85) && all[i].py <= 0.6)) data[nFingers++] = all[i];
     static double sttime = -1;
     static float fing[2][2];
     static int step = 0;
@@ -2826,6 +2833,8 @@ static int magicMouseCallback(MTDeviceRef device, Finger *data, int nFingers, do
         turnOffMagicMouse();
         return 0;
     }
+
+    mmPinch(data, nFingers); // before the filter below: a spreading pinch reaches the back and the sides
 
     if (nFingers > 1) {
         for (int i = 0; i < nFingers; i++) {
@@ -3139,9 +3148,13 @@ static CGEventRef CGEventCallback(CGEventTapProxy proxy, CGEventType type, CGEve
     } else if (type == kCGEventScrollWheel) {
         if (!isMMFingerRecognizing)
             mmLastScrollWall = CFAbsoluteTimeGetCurrent();
-        if (mmDragging == 1 && !magicMouseThreeFingerFlag && !isTrackpadRecognizing && !isMMFingerRecognizing)
-            return mmDragScrollPasses(CGEventGetDoubleValueField(event, kCGScrollWheelEventPointDeltaAxis1),
-                                      CGEventGetDoubleValueField(event, kCGScrollWheelEventPointDeltaAxis2)) ? event : NULL;
+        if (mmDragging == 1 && !magicMouseThreeFingerFlag && !isTrackpadRecognizing && !isMMFingerRecognizing) {
+            if (!mmDragScrollPasses(CGEventGetDoubleValueField(event, kCGScrollWheelEventPointDeltaAxis1),
+                                    CGEventGetDoubleValueField(event, kCGScrollWheelEventPointDeltaAxis2)))
+                return NULL;
+            scaleScroll(event, scrollSpeed);
+            return event;
+        }
         if (magicMouseThreeFingerFlag || isTrackpadRecognizing || isMMFingerRecognizing || mmDragging || mmStripPending)
             return NULL;
         else if (autoScrollFlag) {
@@ -3152,6 +3165,8 @@ static CGEventRef CGEventCallback(CGEventTapProxy proxy, CGEventType type, CGEve
             CGEventSetIntegerValueField(event, kCGScrollWheelEventDeltaAxis2, 0);
         else if ((trackpadNFingers == 3 || trackpadNFingers == 4) && simulating == MIDDLEBUTTONDOWN)
             return NULL;
+        if (CGEventGetIntegerValueField(event, kCGEventSourceUnixProcessID) != getpid()) // not our own auto-scroll
+            scaleScroll(event, scrollSpeed);
     }
     if (type == kCGEventMouseMoved || type == kCGEventLeftMouseDragged) { // after a drag, log big pointer jumps
         static CGPoint last;
@@ -4748,6 +4763,82 @@ static void mmVolLabel(int percent, int show, int hide) { // "Volume 57%" over t
         }
     });
 #endif
+}
+
+// Pinch to zoom, the trackpad way: two fingers spread or close on the mouse and the app under the pointer gets
+// the same magnify gesture a trackpad pinch sends (smooth zoom in Safari, Maps, Preview, Photos). No public API
+// posts one; these undocumented fields are the ones Mac Mouse Fix uses (TouchSimulator.m,
+// postMagnificationEventWithMagnification): type 29 = gesture, 110 = 8 (kIOHIDEventTypeZoom), 132 = phase, 113 = amount.
+static int mmPinching;
+static double mmPinchSum; // total zoom of the current pinch, for the log and the tests
+static void mmPinchPost(double amount, int phase) { // phase: 1 began, 2 changed, 4 ended (IOHIDEventPhaseBits)
+    mmPinchSum += amount;
+#ifdef JITOUCH_TEST
+    if (phase == 4) jtTestRecognized = [[NSString alloc] initWithFormat:@"Pinch %s", mmPinchSum > 0 ? "out" : "in"];
+    return;
+#endif
+    CGEventRef e = CGEventCreate(NULL);
+    CGEventSetType(e, 29);
+    CGEventSetIntegerValueField(e, 110, 8);
+    CGEventSetIntegerValueField(e, 132, phase);
+    CGEventSetDoubleValueField(e, 113, amount);
+    CGEventPost(kCGSessionEventTap, e);
+    CFRelease(e);
+}
+static void mmPinch(const Finger *data, int nFingers) {
+    // ponytail: knobs. pinchStart: how far the finger gap must change (sensor units) before zooming, and more than
+    // the two fingers slide together, so a two-finger swipe or a resting pair never zooms. pinchGain: zoom per unit.
+    static const float pinchStart = 0.03f, pinchGain = 2.0f;
+    static int ids[2] = {-1, -1};
+    static float d0, dPrev, c0[2];
+    // The pair is chosen away from the grip edges and the back (where Jitouch drops touches when 2+ are down), but
+    // once chosen it is followed anywhere: a spreading pinch runs into those areas, and dropping it there cut
+    // real pinches off mid-gesture (log 2026-11-30 15:05:40-42: ends 0.3 s before the fingers lifted).
+    const Finger *two[2] = {NULL, NULL}, *a = NULL, *b = NULL;
+    int n = 0;
+    for (int i = 0; i < nFingers; i++) {
+        if (data[i].identifier == ids[0]) a = &data[i];
+        if (data[i].identifier == ids[1]) b = &data[i];
+        if (((data[i].px <= 0.15 || data[i].px >= 0.85) && data[i].py <= 0.6) || data[i].py < 0.3) continue;
+        if (n < 2) two[n] = &data[i];
+        n++;
+    }
+    pthread_mutex_lock(&mmLock);
+    if (!(a && b) || (!mmPinching && n != 2)) { // a pinch finger lifted, or a new touch before zooming began
+        if (mmPinching) {
+            mmPinchPost(0, 4);
+            mmPinching = 0;
+            isMMFingerRecognizing = 0;
+            char line[60]; snprintf(line, sizeof line, "pinch: end (zoom %+.2f)", mmPinchSum); mmLogLine(line);
+        }
+        ids[0] = ids[1] = -1;
+        if (n == 2 && mmStep == 0 && !mmDragging && !mmButtonDown()) { // watch this pair
+            ids[0] = two[0]->identifier;
+            ids[1] = two[1]->identifier;
+            d0 = dPrev = hypotf(two[0]->px - two[1]->px, two[0]->py - two[1]->py);
+            c0[0] = (two[0]->px + two[1]->px) / 2;
+            c0[1] = (two[0]->py + two[1]->py) / 2;
+        }
+        pthread_mutex_unlock(&mmLock);
+        return;
+    }
+    float d = hypotf(a->px - b->px, a->py - b->py);
+    if (!mmPinching) {
+        float slide = hypotf((a->px + b->px) / 2 - c0[0], (a->py + b->py) / 2 - c0[1]);
+        if (fabsf(d - d0) >= pinchStart && fabsf(d - d0) > slide && !mmButtonDown()) {
+            mmPinching = 1;
+            isMMFingerRecognizing = 1; // swallows scroll and pauses Jitouch's other mouse gestures while zooming
+            mmPinchSum = 0;
+            mmPinchPost(0, 1);
+            mmPinchPost((d - d0) * pinchGain, 2); // the movement that crossed the threshold zooms too: no dead start
+            dPrev = d;
+            mmLogLine("pinch: start");
+        }
+    } else if (d != dPrev) {
+        mmPinchPost((d - dPrev) * pinchGain, 2);
+        dPrev = d;
+    }
+    pthread_mutex_unlock(&mmLock);
 }
 
 static void magicMouseFingerRecognizer(const Finger *data, int nFingers, double timestamp) {

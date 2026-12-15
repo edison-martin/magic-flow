@@ -16,6 +16,8 @@ clang -fno-objc-arc -fobjc-exceptions -O1 -arch arm64 -mmacosx-version-min=11.0 
   -framework Cocoa -framework Carbon -framework IOKit -framework ScriptingBridge -framework ApplicationServices -framework CoreAudio -framework AudioToolbox \
   -o build/replay
 clang -fno-objc-arc -O1 -arch arm64 -w tests/pd_eval.m $SRC/PDollar.m -framework Foundation -o build/pd_eval
+clang -fno-objc-arc -O1 -arch arm64 -w -include $SRC/Jitouch_Prefix.pch -I$SRC tests/scroll_speed.m $SRC/Settings.m \
+  -framework Cocoa -framework IOKit -framework ApplicationServices -o build/scroll_speed && build/scroll_speed
 clang -arch arm64 -w tests/touch_probe.m support/MultitouchSupport.tbd -framework Foundation -framework ApplicationServices -o build/touch_probe
 JITOUCH_LETTERS=/dev/null $OUT   # built-in shapes only, so results don't depend on what you've trained
 Q=$(mktemp); for i in 1 2 3; do echo "Q 0.2333,0.80,0 0.4000,0.70,0 0.2333,0.60,0 0.4000,0.50,0 0.2333,0.40,0" >> $Q; done

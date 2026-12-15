@@ -67,6 +67,8 @@ final class Store: ObservableObject {
     @Published var letters: [LetterRow] = []
     @Published var edgeModes = [1, 0, 0, 0]
     @Published var drawOnMouse = false // enCharRegMM in Settings.m: letters on the Magic Mouse, off on a fresh install
+    @Published var pointerSpeed = 0.0 // PointerSpeed: 0 leaves macOS's speed alone (Settings.h)
+    @Published var scrollSpeed = 1.0 // ScrollSpeed: scroll multiplier
 
     init() {
         let p = Prefs.all()
@@ -75,6 +77,8 @@ final class Store: ObservableObject {
             (g["Gesture"] as? String).map { LetterRow(id: $0, cmd: Command(raw: g)) }
         }
         drawOnMouse = (p["enCharRegMM"] as? NSNumber)?.boolValue ?? false
+        pointerSpeed = (p["PointerSpeed"] as? NSNumber)?.doubleValue ?? 0
+        scrollSpeed = (p["ScrollSpeed"] as? NSNumber)?.doubleValue ?? 1
         let modes = p["EdgeModes"] as? [String: Any]
         edgeModes = edgeNames.enumerated().map { i, n in (modes?[n] as? NSNumber)?.intValue ?? (i == 0 ? 1 : 0) }
     }
@@ -250,6 +254,37 @@ struct EdgesView: View {
     }
 }
 
+struct SpeedView: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Set pointer speed here", isOn: Binding(
+                    get: { store.pointerSpeed > 0 },
+                    set: { store.pointerSpeed = $0 ? 3 : 0; Prefs.set("PointerSpeed", store.pointerSpeed) }))
+                if store.pointerSpeed > 0 {
+                    Slider(value: $store.pointerSpeed, in: 0.5...20, step: 0.5) { Text("Pointer speed") }
+                        onEditingChanged: { if !$0 { Prefs.set("PointerSpeed", store.pointerSpeed) } }
+                    Text(String(format: "%.1f", store.pointerSpeed)).monospacedDigit()
+                }
+            } footer: {
+                Text("System Settings stops at 3. Turn this off to go back to the System Settings speed.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Slider(value: $store.scrollSpeed, in: 0.5...20, step: 0.5) { Text("Scroll speed") }
+                    onEditingChanged: { if !$0 { Prefs.set("ScrollSpeed", store.scrollSpeed) } }
+                Text(String(format: "%.1f×", store.scrollSpeed)).monospacedDigit()
+            } footer: {
+                Text("Multiplies every scroll, from the mouse and the trackpad. 1× is normal.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
 struct ContentView: View {
     @StateObject var store = Store()
     @StateObject var rec = Recorder()
@@ -258,6 +293,7 @@ struct ContentView: View {
         TabView {
             LettersView().tabItem { Text("Letters") }
             EdgesView().tabItem { Text("Edges") }
+            SpeedView().tabItem { Text("Speed") }
         }
         .environmentObject(store)
         .environmentObject(rec)

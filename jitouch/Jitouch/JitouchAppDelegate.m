@@ -248,6 +248,8 @@ void languageChanged(CFNotificationCenterRef center, void *observer, CFStringRef
                                                           object: @"com.jitouch.Jitouch.PrefpaneTarget"];
 
     [[[NSWorkspace sharedWorkspace] notificationCenter] addObserver:self selector:@selector(wokeUp:) name:NSWorkspaceDidWakeNotification object: NULL];
+    // shortcut: polls instead of watching for a mouse reconnect or wake; a HID matching callback is the upgrade if 5 s lag matters
+    [NSTimer scheduledTimerWithTimeInterval:5 repeats:YES block:^(NSTimer *t) { applyPointerSpeed(); }];
 
     //CFNotificationCenterAddObserver(CFNotificationCenterGetDistributedCenter(), self, languageChanged, kTISNotifySelectedKeyboardInputSourceChanged, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
 }
