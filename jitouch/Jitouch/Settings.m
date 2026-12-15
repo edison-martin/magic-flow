@@ -210,7 +210,8 @@ static int notSynchronize;
     }
 
     //General
-    enAll = [[settings objectForKey:@"enAll"] intValue];
+    // Missing means on: only the original prefpane wrote these defaults, and Magic Flow installs without it.
+    enAll = [settings objectForKey:@"enAll"] ? [[settings objectForKey:@"enAll"] intValue] : 1;
     clickSpeed = [[settings objectForKey:@"ClickSpeed"] floatValue];
     stvt = [[settings objectForKey:@"Sensitivity"] floatValue];
     logLevel = [[settings objectForKey:@"LogLevel"] intValue];
@@ -220,7 +221,7 @@ static int notSynchronize;
     enHanded = [[settings objectForKey:@"Handed"] intValue];
 
     //Magic Mouse
-    enMMAll = [[settings objectForKey:@"enMMAll"] intValue];
+    enMMAll = [settings objectForKey:@"enMMAll"] ? [[settings objectForKey:@"enMMAll"] intValue] : 1;
     enMMHanded = [[settings objectForKey:@"MMHanded"] intValue];
     NSDictionary *edges = [settings objectForKey:@"EdgeModes"];
     if ([edges isKindOfClass:[NSDictionary class]]) {
