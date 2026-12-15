@@ -248,6 +248,22 @@ static volatile uint64_t mmLatN, mmLatSumUp, mmLatMaxUp; static volatile int64_t
 #ifdef JITOUCH_TEST
 static int jtTestButtonDown; // tests stand in for the physical button
 #endif
+
+// The real button and the system double-click speed, fixed in the tests so results don't depend on the Mac they run on.
+static int leftButtonDown(void) {
+#ifdef JITOUCH_TEST
+    return jtTestButtonDown;
+#else
+    return CGEventSourceButtonState(kCGEventSourceStateHIDSystemState, kCGMouseButtonLeft);
+#endif
+}
+static double doubleClickTime(void) {
+#ifdef JITOUCH_TEST
+    return 0.15;
+#else
+    return [NSEvent doubleClickInterval];
+#endif
+}
 static int cancelRecognition;
 /* Character Recognizer End */
 
@@ -2764,7 +2780,7 @@ static int gestureMagicMouseOneFixOneTap(const Finger *all, int nAll, double tim
     static int fixId;
     static float avgx, avgy;
 
-    if (CGEventSourceButtonState(kCGEventSourceStateHIDSystemState, kCGMouseButtonLeft)) {
+    if (leftButtonDown()) {
         sttime = -1;
     }
 
@@ -4574,7 +4590,7 @@ static void mmRightClick(void) {
 
 static double mmLastClickT = -100; // touch time of the last single tap-click
 static int mmLeftClick(double downAt, double now) { // a tap that lands soon after the last tap-click is a double click
-    int state = downAt - mmLastClickT <= [NSEvent doubleClickInterval] ? 2 : 1;
+    int state = downAt - mmLastClickT <= doubleClickTime() ? 2 : 1;
     mmLastClickT = state == 2 ? -100 : now;
 #ifdef JITOUCH_TEST
     jtTestRecognized = state == 2 ? @"Double Click" : @"Click";
