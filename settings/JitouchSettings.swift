@@ -70,6 +70,7 @@ final class Store: ObservableObject {
     @Published var pointerSpeed = 0.0 // PointerSpeed: 0 leaves macOS's speed alone (Settings.h)
     @Published var scrollSpeed = 1.0 // ScrollSpeed: scroll multiplier
     @Published var pinchSpeed = 1.0 // PinchSpeed: pinch-to-zoom multiplier
+    @Published var swipeDesktops = true // SwipeDesktops: three-finger swipe switches desktops
     @Published var tapSpeed = 0.25 // 0.5 - ClickSpeed, as the old Jitouch panel stored it: higher is faster
 
     init() {
@@ -82,6 +83,7 @@ final class Store: ObservableObject {
         pointerSpeed = (p["PointerSpeed"] as? NSNumber)?.doubleValue ?? 0
         scrollSpeed = (p["ScrollSpeed"] as? NSNumber)?.doubleValue ?? 1
         pinchSpeed = (p["PinchSpeed"] as? NSNumber)?.doubleValue ?? 1
+        swipeDesktops = (p["SwipeDesktops"] as? NSNumber)?.boolValue ?? true
         tapSpeed = 0.5 - ((p["ClickSpeed"] as? NSNumber)?.doubleValue ?? 0.25)
         let modes = p["EdgeModes"] as? [String: Any]
         edgeModes = edgeNames.enumerated().map { i, n in (modes?[n] as? NSNumber)?.intValue ?? (i == 0 ? 1 : 0) }
@@ -290,6 +292,14 @@ struct SpeedView: View {
                 Text(String(format: "%.2f×", store.pinchSpeed)).monospacedDigit()
             } footer: {
                 Text("How much a two-finger pinch on the mouse zooms, or changes the text size in terminals. 1× is normal.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Swipe three fingers to switch desktops", isOn: Binding(
+                    get: { store.swipeDesktops },
+                    set: { store.swipeDesktops = $0; Prefs.set("SwipeDesktops", $0 ? 1 : 0) }))
+            } footer: {
+                Text("Swipe left for the next desktop, right for the previous one. Reversed if natural scrolling is off.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section { // same range as the original Jitouch panel (prefpane/Base.lproj/JitouchPref.xib)

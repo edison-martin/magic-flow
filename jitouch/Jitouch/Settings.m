@@ -42,6 +42,7 @@ int enMMAll;
 int enMMHanded;
 int mmEdgeMode[4] = {1, 0, 0, 0}; // front edge is volume until the settings say otherwise
 float pointerSpeed, scrollSpeed = 1, pinchSpeed = 1;
+int swipeDesktops = 1;
 
 // Sets every mouse's acceleration with the public HID client API (IOKit hidsystem/IOHIDServiceClient.h): the same
 // HIDMouseAcceleration value System Settings writes, 16.16 fixed point (3.0 read back as 196608 on 2026-12-02).
@@ -279,6 +280,7 @@ static int notSynchronize;
     if (scrollSpeed <= 0) scrollSpeed = 1;
     pinchSpeed = [settings objectForKey:@"PinchSpeed"] ? [[settings objectForKey:@"PinchSpeed"] floatValue] : 1;
     if (pinchSpeed <= 0) pinchSpeed = 1;
+    swipeDesktops = [settings objectForKey:@"SwipeDesktops"] ? [[settings objectForKey:@"SwipeDesktops"] intValue] : 1;
     applyPointerSpeed();
 
     //Recognition

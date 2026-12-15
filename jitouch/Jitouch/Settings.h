@@ -44,6 +44,8 @@ extern int mmEdgeMode[4];
 extern float pointerSpeed, scrollSpeed;
 // pinchSpeed: multiplier on pinch to zoom (and on the text-size steps it sends to terminals), 1 = normal.
 extern float pinchSpeed;
+// swipeDesktops: three fingers swiped sideways on the mouse switch desktops.
+extern int swipeDesktops;
 void applyPointerSpeed(void);
 void scaleScroll(CGEventRef event, double k);
 

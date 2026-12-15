@@ -249,7 +249,7 @@ static volatile uint64_t mmLatN, mmLatSumUp, mmLatMaxUp; static volatile int64_t
 static int jtTestButtonDown; // tests stand in for the physical button
 #endif
 
-// The real button and the system double-click speed, fixed in the tests so results don't depend on the Mac they run on.
+// The real button, the system double-click speed and the scroll direction, fixed in the tests so results don't depend on the Mac they run on.
 static int leftButtonDown(void) {
 #ifdef JITOUCH_TEST
     return jtTestButtonDown;
@@ -262,6 +262,14 @@ static double doubleClickTime(void) {
     return 0.15;
 #else
     return [NSEvent doubleClickInterval];
+#endif
+}
+static int naturalScrolling(void) { // the trackpad's own desktop swipe flips with this setting too
+#ifdef JITOUCH_TEST
+    return 1;
+#else
+    id n = [[NSUserDefaults standardUserDefaults] objectForKey:@"com.apple.swipescrolldirection"];
+    return n ? [n boolValue] : 1;
 #endif
 }
 static int cancelRecognition;
@@ -2264,6 +2272,14 @@ static int trackpadCallback(MTDeviceRef device, Finger *data, int nFingers, doub
 
 #pragma mark - Magic Mouse
 
+static void mmEdgeStep(int mode, int plus);
+// Three fingers sideways on the mouse: the next or previous desktop, one per swipe, the way a trackpad does it
+// (fingers left = next desktop with natural scrolling). Off in Settings = whatever Jitouch has for the gesture.
+static void mmThreeSwipe(int left) {
+    if (swipeDesktops) mmEdgeStep(6, left == naturalScrolling());
+    else dispatchCommand(left ? @"Three-Swipe-Left" : @"Three-Swipe-Right", MAGICMOUSE);
+}
+
 static void gestureMagicMouseSwipeThreeFingers(Finger *data, int nFingers, double timestamp, int thumbPresent) {
     static double beforeendtime = -10;
     static double endtime = -1;
@@ -2321,12 +2337,12 @@ static void gestureMagicMouseSwipeThreeFingers(Finger *data, int nFingers, doubl
         if (moveDown < 3 && moveUp < 3) {
             if (moveLeft == 3 && sumx < -0.25) {
                 if (!trigger) {
-                    dispatchCommand(@"Three-Swipe-Left", MAGICMOUSE);
+                    mmThreeSwipe(1);
                     trigger = 1;
                 }
             } else if (moveRight >= 3 && sumx > 0.22) {
                 if (!trigger) {
-                    dispatchCommand(@"Three-Swipe-Right", MAGICMOUSE);
+                    mmThreeSwipe(0);
                     trigger = 1;
                 }
             }

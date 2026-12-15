@@ -321,6 +321,30 @@ int main(void) {
             pinchSpeed = 1;
             expect_if(steps[1] > steps[0] && steps[0] > 0, "pinch sensitivity 2x zooms more than 1x", "Pinch out"); }
           jtTestOverTerminal = 0; }
+        { // three fingers sideways switch desktops, once per swipe; fewer fingers or a small wobble don't
+          struct { const char *name, *want; int n, on; float dx, dy; } sw[] = {
+              {"three fingers swipe left (next desktop)", "Desktop +", 3, 1, -0.2f, 0},
+              {"three fingers swipe right (previous desktop)", "Desktop -", 3, 1, 0.2f, 0},
+              {"three fingers swipe up (not a desktop)", "Three-Swipe-Up", 3, 1, 0, 0.2f},
+              {"two fingers swipe left (no desktop)", "(nothing)", 2, 1, -0.2f, 0},
+              {"three fingers resting, small wobble (nothing)", "(nothing)", 3, 1, -0.03f, 0},
+              {"desktop swipe off: the old gesture", "Three-Swipe-Left", 3, 0, -0.2f, 0}};
+          for (int c = 0; c < 6; c++) {
+              now += 1; reset(); swipeDesktops = sw[c].on;
+              int fired = 0;
+              for (int i = 0; i <= 30; i++) {
+                  float t = i / 30.0f;
+                  Finger d[3];
+                  for (int k = 0; k < 3; k++) d[k] = touch(k + 1, 0.3f + 0.2f * k + sw[c].dx * t, 0.65f + sw[c].dy * t);
+                  id before = jtTestRecognized;
+                  gestureMagicMouseSwipeThreeFingers(d, sw[c].n, now, 0); now += FRAME;
+                  if (jtTestRecognized != before) fired++;
+              }
+              gestureMagicMouseSwipeThreeFingers(NULL, 0, now, 0);
+              if (fired > 1) jtTestRecognized = @"fired twice";
+              expect(sw[c].name, sw[c].want);
+          }
+          swipeDesktops = 1; }
         { // ring finger resting on the right side (grip) while the index taps: a click, never Next/Previous Tab
           Finger d[2] = {touch(1, 0.6, 0.5), touch(7, 0.9, 0.45)};
           float cs = clickSpeed; clickSpeed = 0.25f; reset();
