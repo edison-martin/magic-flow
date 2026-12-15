@@ -4771,12 +4771,68 @@ static void mmVolLabel(int percent, int show, int hide) { // "Volume 57%" over t
 // postMagnificationEventWithMagnification): type 29 = gesture, 110 = 8 (kIOHIDEventTypeZoom), 132 = phase, 113 = amount.
 static int mmPinching;
 static double mmPinchSum; // total zoom of the current pinch, for the log and the tests
+// Terminals ignore the magnify gesture; they zoom their text with Cmd = and Cmd -. So over a terminal a pinch sends
+// those keys in steps instead. Keys go to the app in front, so the terminal must also own the window under the
+// pointer: pinching Safari with a terminal in front still zooms Safari.
+static int mmPinchKeys;       // this pinch sends keys
+static int mmPinchKeyCount;   // net steps sent (+ bigger, - smaller), for the log and the tests
+static double mmPinchKeyAcc;  // zoom not yet turned into a step
+#ifdef JITOUCH_TEST
+static int jtTestOverTerminal;
+static int mmPinchOverTerminal(void) { return jtTestOverTerminal; }
+#else
+static int mmPinchOverTerminal(void) {
+    int yes = 0;
+    @autoreleasepool {
+        NSRunningApplication *front = [[NSWorkspace sharedWorkspace] frontmostApplication];
+        NSArray *terminals = @[@"com.apple.Terminal", @"com.googlecode.iterm2", @"com.mitchellh.ghostty",
+                               @"net.kovidgoyal.kitty", @"com.github.wez.wezterm", @"org.alacritty",
+                               @"dev.warp.Warp-Stable", @"co.zeit.hyper", @"org.tabby"];
+        if (front.bundleIdentifier && [terminals containsObject:front.bundleIdentifier]) {
+            CGEventRef e = CGEventCreate(NULL);
+            CGPoint at = CGEventGetLocation(e);
+            CFRelease(e);
+            CFArrayRef windows = CGWindowListCopyWindowInfo(
+                kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+            for (NSDictionary *w in (NSArray *)windows) { // front to back; layer 0 = ordinary windows
+                CGRect r;
+                if ([w[(id)kCGWindowLayer] intValue] != 0) continue;
+                if (!CGRectMakeWithDictionaryRepresentation((CFDictionaryRef)w[(id)kCGWindowBounds], &r)) continue;
+                if (!CGRectContainsPoint(r, at)) continue;
+                yes = [w[(id)kCGWindowOwnerPID] intValue] == front.processIdentifier;
+                break;
+            }
+            if (windows) CFRelease(windows);
+        }
+    }
+    return yes;
+}
+#endif
+static void mmPinchStep(double amount) {
+    static const double step = 0.15; // ponytail: knob; a full pinch is about 0.5-1.2, so 3-8 text sizes
+    mmPinchKeyAcc += amount;
+    while (fabs(mmPinchKeyAcc) >= step) {
+        int bigger = mmPinchKeyAcc > 0;
+        mmPinchKeyAcc -= bigger ? step : -step;
+        mmPinchKeyCount += bigger ? 1 : -1;
+#ifndef JITOUCH_TEST
+        [keyUtil simulateKeyCode:(bigger ? 24 : 27) ShftDown:NO CtrlDown:NO AltDown:NO CmdDown:YES]; // as the Zoom slider
+#endif
+    }
+}
 static void mmPinchPost(double amount, int phase) { // phase: 1 began, 2 changed, 4 ended (IOHIDEventPhaseBits)
     mmPinchSum += amount;
+    if (phase == 1) {
+        mmPinchKeys = mmPinchOverTerminal();
+        mmPinchKeyCount = 0;
+        mmPinchKeyAcc = 0;
+    }
+    if (mmPinchKeys) mmPinchStep(amount);
 #ifdef JITOUCH_TEST
     if (phase == 4) jtTestRecognized = [[NSString alloc] initWithFormat:@"Pinch %s", mmPinchSum > 0 ? "out" : "in"];
     return;
 #endif
+    if (mmPinchKeys) return;
     CGEventRef e = CGEventCreate(NULL);
     CGEventSetType(e, 29);
     CGEventSetIntegerValueField(e, 110, 8);
@@ -4788,7 +4844,9 @@ static void mmPinchPost(double amount, int phase) { // phase: 1 began, 2 changed
 static void mmPinch(const Finger *data, int nFingers) {
     // ponytail: knobs. pinchStart: how far the finger gap must change (sensor units) before zooming, and more than
     // the two fingers slide together, so a two-finger swipe or a resting pair never zooms. pinchGain: zoom per unit.
-    static const float pinchStart = 0.03f, pinchGain = 2.0f;
+    // pinchGain is scaled by the Pinch sensitivity slider (PinchSpeed).
+    static const float pinchStart = 0.03f;
+    const float pinchGain = 2.0f * pinchSpeed;
     static int ids[2] = {-1, -1};
     static float d0, dPrev, c0[2];
     // The pair is chosen away from the grip edges and the back (where Jitouch drops touches when 2+ are down), but
@@ -4809,7 +4867,10 @@ static void mmPinch(const Finger *data, int nFingers) {
             mmPinchPost(0, 4);
             mmPinching = 0;
             isMMFingerRecognizing = 0;
-            char line[60]; snprintf(line, sizeof line, "pinch: end (zoom %+.2f)", mmPinchSum); mmLogLine(line);
+            char line[80];
+            if (mmPinchKeys) snprintf(line, sizeof line, "pinch: end (terminal, %+d text sizes)", mmPinchKeyCount);
+            else snprintf(line, sizeof line, "pinch: end (zoom %+.2f)", mmPinchSum);
+            mmLogLine(line);
         }
         ids[0] = ids[1] = -1;
         if (n == 2 && mmStep == 0 && !mmDragging && !mmButtonDown()) { // watch this pair

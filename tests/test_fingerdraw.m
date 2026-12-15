@@ -289,6 +289,38 @@ int main(void) {
           }
           { double z = 0; mmPinch(NULL, 0); z = mmPinchSum; idle(0.3, NULL, 0);
             expect_if(z > 1.2, "pinch: spread into the edges keeps zooming to the end", "Pinch out"); } }
+        { // over a terminal the same pinch sends Cmd = / Cmd - steps (terminals ignore the magnify gesture)
+          struct { const char *name, *want; float a0, a1, b0, b1; int terminal, sign; } tc[] = {
+              {"pinch over a terminal: spread = bigger text", "Pinch out", 0.45f, 0.30f, 0.55f, 0.70f, 1, 1},
+              {"pinch over a terminal: close = smaller text", "Pinch in", 0.30f, 0.45f, 0.70f, 0.55f, 1, -1},
+              {"pinch elsewhere sends no keys", "Pinch out", 0.45f, 0.30f, 0.55f, 0.70f, 0, 0}};
+          for (int c = 0; c < 3; c++) {
+              reset(); jtTestOverTerminal = tc[c].terminal; mmPinchKeyCount = 0;
+              for (int i = 0; i <= 30; i++) {
+                  float t = i / 30.0f;
+                  Finger d[2] = {touch(1, tc[c].a0 + (tc[c].a1 - tc[c].a0) * t, 0.5f),
+                                 touch(2, tc[c].b0 + (tc[c].b1 - tc[c].b0) * t, 0.5f)};
+                  mmPinch(d, 2); magicMouseFingerRecognizer(d, 2, now); now += FRAME;
+              }
+              mmPinch(NULL, 0); idle(0.3, NULL, 0);
+              int k = mmPinchKeyCount, n = abs(k);
+              expect_if(tc[c].sign ? (k * tc[c].sign > 0 && n >= 2 && n <= 6) : k == 0, tc[c].name, tc[c].want);
+          }
+          { // the Pinch sensitivity slider scales it: the same spread at 2x gives more text sizes than at 1x
+            int steps[2];
+            for (int c = 0; c < 2; c++) {
+                reset(); jtTestOverTerminal = 1; pinchSpeed = c ? 2 : 1;
+                for (int i = 0; i <= 30; i++) {
+                    float t = i / 30.0f;
+                    Finger d[2] = {touch(1, 0.45f - 0.15f * t, 0.5f), touch(2, 0.55f + 0.15f * t, 0.5f)};
+                    mmPinch(d, 2); magicMouseFingerRecognizer(d, 2, now); now += FRAME;
+                }
+                mmPinch(NULL, 0); idle(0.3, NULL, 0);
+                steps[c] = mmPinchKeyCount;
+            }
+            pinchSpeed = 1;
+            expect_if(steps[1] > steps[0] && steps[0] > 0, "pinch sensitivity 2x zooms more than 1x", "Pinch out"); }
+          jtTestOverTerminal = 0; }
         { // ring finger resting on the right side (grip) while the index taps: a click, never Next/Previous Tab
           Finger d[2] = {touch(1, 0.6, 0.5), touch(7, 0.9, 0.45)};
           float cs = clickSpeed; clickSpeed = 0.25f; reset();
