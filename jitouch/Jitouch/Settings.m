@@ -41,7 +41,8 @@ int enHanded;
 int enMMAll;
 int enMMHanded;
 int mmEdgeMode[4] = {1, 0, 0, 0}; // front edge is volume until the settings say otherwise
-float pointerSpeed, scrollSpeed = 1;
+float pointerSpeed, scrollSpeed = 1, pinchSpeed = 1;
+int swipeDesktops = 1;
 
 // Sets every mouse's acceleration with the public HID client API (IOKit hidsystem/IOHIDServiceClient.h): the same
 // HIDMouseAcceleration value System Settings writes, 16.16 fixed point (3.0 read back as 196608 on 2026-12-02).
@@ -216,7 +217,6 @@ static int notSynchronize;
     //General
     [Settings setKey:@"enAll" withInt:1];
     [Settings setKey:@"ClickSpeed" withFloat:0.25];
-    [Settings setKey:@"Sensitivity" withFloat:4.6666];
     [Settings setKey:@"ShowIcon" withInt:1];
     [Settings setKey:@"Revision" withInt:kCurrentRevision];
     [Settings setKey:@"LogLevel" withInt:0];
@@ -259,7 +259,8 @@ static int notSynchronize;
     // Missing means on: only the original prefpane wrote these defaults, and Magic Flow installs without it.
     enAll = [settings objectForKey:@"enAll"] ? [[settings objectForKey:@"enAll"] intValue] : 1;
     clickSpeed = [[settings objectForKey:@"ClickSpeed"] floatValue];
-    stvt = [[settings objectForKey:@"Sensitivity"] floatValue];
+    if (clickSpeed <= 0) clickSpeed = 0.25; // never saved: Jitouch's default
+    stvt = 4.6666; // fixed at Jitouch's default: it compares contact size, and the mouse can't measure pressure
     logLevel = [[settings objectForKey:@"LogLevel"] intValue];
 
     //Trackpad
@@ -277,6 +278,9 @@ static int notSynchronize;
     pointerSpeed = [[settings objectForKey:@"PointerSpeed"] floatValue];
     scrollSpeed = [settings objectForKey:@"ScrollSpeed"] ? [[settings objectForKey:@"ScrollSpeed"] floatValue] : 1;
     if (scrollSpeed <= 0) scrollSpeed = 1;
+    pinchSpeed = [settings objectForKey:@"PinchSpeed"] ? [[settings objectForKey:@"PinchSpeed"] floatValue] : 1;
+    if (pinchSpeed <= 0) pinchSpeed = 1;
+    swipeDesktops = [settings objectForKey:@"SwipeDesktops"] ? [[settings objectForKey:@"SwipeDesktops"] intValue] : 1;
     applyPointerSpeed();
 
     //Recognition

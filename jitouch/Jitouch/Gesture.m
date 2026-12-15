@@ -248,6 +248,30 @@ static volatile uint64_t mmLatN, mmLatSumUp, mmLatMaxUp; static volatile int64_t
 #ifdef JITOUCH_TEST
 static int jtTestButtonDown; // tests stand in for the physical button
 #endif
+
+// The real button, the system double-click speed and the scroll direction, fixed in the tests so results don't depend on the Mac they run on.
+static int leftButtonDown(void) {
+#ifdef JITOUCH_TEST
+    return jtTestButtonDown;
+#else
+    return CGEventSourceButtonState(kCGEventSourceStateHIDSystemState, kCGMouseButtonLeft);
+#endif
+}
+static double doubleClickTime(void) {
+#ifdef JITOUCH_TEST
+    return 0.15;
+#else
+    return [NSEvent doubleClickInterval];
+#endif
+}
+static int naturalScrolling(void) { // the trackpad's own desktop swipe flips with this setting too
+#ifdef JITOUCH_TEST
+    return 1;
+#else
+    id n = [[NSUserDefaults standardUserDefaults] objectForKey:@"com.apple.swipescrolldirection"];
+    return n ? [n boolValue] : 1;
+#endif
+}
 static int cancelRecognition;
 /* Character Recognizer End */
 
@@ -2248,6 +2272,14 @@ static int trackpadCallback(MTDeviceRef device, Finger *data, int nFingers, doub
 
 #pragma mark - Magic Mouse
 
+static void mmEdgeStep(int mode, int plus);
+// Three fingers sideways on the mouse: the next or previous desktop, one per swipe, the way a trackpad does it
+// (fingers left = next desktop with natural scrolling). Off in Settings = whatever Jitouch has for the gesture.
+static void mmThreeSwipe(int left) {
+    if (swipeDesktops) mmEdgeStep(6, left == naturalScrolling());
+    else dispatchCommand(left ? @"Three-Swipe-Left" : @"Three-Swipe-Right", MAGICMOUSE);
+}
+
 static void gestureMagicMouseSwipeThreeFingers(Finger *data, int nFingers, double timestamp, int thumbPresent) {
     static double beforeendtime = -10;
     static double endtime = -1;
@@ -2305,12 +2337,12 @@ static void gestureMagicMouseSwipeThreeFingers(Finger *data, int nFingers, doubl
         if (moveDown < 3 && moveUp < 3) {
             if (moveLeft == 3 && sumx < -0.25) {
                 if (!trigger) {
-                    dispatchCommand(@"Three-Swipe-Left", MAGICMOUSE);
+                    mmThreeSwipe(1);
                     trigger = 1;
                 }
             } else if (moveRight >= 3 && sumx > 0.22) {
                 if (!trigger) {
-                    dispatchCommand(@"Three-Swipe-Right", MAGICMOUSE);
+                    mmThreeSwipe(0);
                     trigger = 1;
                 }
             }
@@ -2764,7 +2796,7 @@ static int gestureMagicMouseOneFixOneTap(const Finger *all, int nAll, double tim
     static int fixId;
     static float avgx, avgy;
 
-    if (CGEventSourceButtonState(kCGEventSourceStateHIDSystemState, kCGMouseButtonLeft)) {
+    if (leftButtonDown()) {
         sttime = -1;
     }
 
@@ -4574,7 +4606,7 @@ static void mmRightClick(void) {
 
 static double mmLastClickT = -100; // touch time of the last single tap-click
 static int mmLeftClick(double downAt, double now) { // a tap that lands soon after the last tap-click is a double click
-    int state = downAt - mmLastClickT <= [NSEvent doubleClickInterval] ? 2 : 1;
+    int state = downAt - mmLastClickT <= doubleClickTime() ? 2 : 1;
     mmLastClickT = state == 2 ? -100 : now;
 #ifdef JITOUCH_TEST
     jtTestRecognized = state == 2 ? @"Double Click" : @"Click";
@@ -4771,12 +4803,68 @@ static void mmVolLabel(int percent, int show, int hide) { // "Volume 57%" over t
 // postMagnificationEventWithMagnification): type 29 = gesture, 110 = 8 (kIOHIDEventTypeZoom), 132 = phase, 113 = amount.
 static int mmPinching;
 static double mmPinchSum; // total zoom of the current pinch, for the log and the tests
+// Terminals ignore the magnify gesture; they zoom their text with Cmd = and Cmd -. So over a terminal a pinch sends
+// those keys in steps instead. Keys go to the app in front, so the terminal must also own the window under the
+// pointer: pinching Safari with a terminal in front still zooms Safari.
+static int mmPinchKeys;       // this pinch sends keys
+static int mmPinchKeyCount;   // net steps sent (+ bigger, - smaller), for the log and the tests
+static double mmPinchKeyAcc;  // zoom not yet turned into a step
+#ifdef JITOUCH_TEST
+static int jtTestOverTerminal;
+static int mmPinchOverTerminal(void) { return jtTestOverTerminal; }
+#else
+static int mmPinchOverTerminal(void) {
+    int yes = 0;
+    @autoreleasepool {
+        NSRunningApplication *front = [[NSWorkspace sharedWorkspace] frontmostApplication];
+        NSArray *terminals = @[@"com.apple.Terminal", @"com.googlecode.iterm2", @"com.mitchellh.ghostty",
+                               @"net.kovidgoyal.kitty", @"com.github.wez.wezterm", @"org.alacritty",
+                               @"dev.warp.Warp-Stable", @"co.zeit.hyper", @"org.tabby"];
+        if (front.bundleIdentifier && [terminals containsObject:front.bundleIdentifier]) {
+            CGEventRef e = CGEventCreate(NULL);
+            CGPoint at = CGEventGetLocation(e);
+            CFRelease(e);
+            CFArrayRef windows = CGWindowListCopyWindowInfo(
+                kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+            for (NSDictionary *w in (NSArray *)windows) { // front to back; layer 0 = ordinary windows
+                CGRect r;
+                if ([w[(id)kCGWindowLayer] intValue] != 0) continue;
+                if (!CGRectMakeWithDictionaryRepresentation((CFDictionaryRef)w[(id)kCGWindowBounds], &r)) continue;
+                if (!CGRectContainsPoint(r, at)) continue;
+                yes = [w[(id)kCGWindowOwnerPID] intValue] == front.processIdentifier;
+                break;
+            }
+            if (windows) CFRelease(windows);
+        }
+    }
+    return yes;
+}
+#endif
+static void mmPinchStep(double amount) {
+    static const double step = 0.15; // ponytail: knob; a full pinch is about 0.5-1.2, so 3-8 text sizes
+    mmPinchKeyAcc += amount;
+    while (fabs(mmPinchKeyAcc) >= step) {
+        int bigger = mmPinchKeyAcc > 0;
+        mmPinchKeyAcc -= bigger ? step : -step;
+        mmPinchKeyCount += bigger ? 1 : -1;
+#ifndef JITOUCH_TEST
+        [keyUtil simulateKeyCode:(bigger ? 24 : 27) ShftDown:NO CtrlDown:NO AltDown:NO CmdDown:YES]; // as the Zoom slider
+#endif
+    }
+}
 static void mmPinchPost(double amount, int phase) { // phase: 1 began, 2 changed, 4 ended (IOHIDEventPhaseBits)
     mmPinchSum += amount;
+    if (phase == 1) {
+        mmPinchKeys = mmPinchOverTerminal();
+        mmPinchKeyCount = 0;
+        mmPinchKeyAcc = 0;
+    }
+    if (mmPinchKeys) mmPinchStep(amount);
 #ifdef JITOUCH_TEST
     if (phase == 4) jtTestRecognized = [[NSString alloc] initWithFormat:@"Pinch %s", mmPinchSum > 0 ? "out" : "in"];
     return;
 #endif
+    if (mmPinchKeys) return;
     CGEventRef e = CGEventCreate(NULL);
     CGEventSetType(e, 29);
     CGEventSetIntegerValueField(e, 110, 8);
@@ -4788,7 +4876,9 @@ static void mmPinchPost(double amount, int phase) { // phase: 1 began, 2 changed
 static void mmPinch(const Finger *data, int nFingers) {
     // ponytail: knobs. pinchStart: how far the finger gap must change (sensor units) before zooming, and more than
     // the two fingers slide together, so a two-finger swipe or a resting pair never zooms. pinchGain: zoom per unit.
-    static const float pinchStart = 0.03f, pinchGain = 2.0f;
+    // pinchGain is scaled by the Pinch sensitivity slider (PinchSpeed).
+    static const float pinchStart = 0.03f;
+    const float pinchGain = 2.0f * pinchSpeed;
     static int ids[2] = {-1, -1};
     static float d0, dPrev, c0[2];
     // The pair is chosen away from the grip edges and the back (where Jitouch drops touches when 2+ are down), but
@@ -4809,7 +4899,10 @@ static void mmPinch(const Finger *data, int nFingers) {
             mmPinchPost(0, 4);
             mmPinching = 0;
             isMMFingerRecognizing = 0;
-            char line[60]; snprintf(line, sizeof line, "pinch: end (zoom %+.2f)", mmPinchSum); mmLogLine(line);
+            char line[80];
+            if (mmPinchKeys) snprintf(line, sizeof line, "pinch: end (terminal, %+d text sizes)", mmPinchKeyCount);
+            else snprintf(line, sizeof line, "pinch: end (zoom %+.2f)", mmPinchSum);
+            mmLogLine(line);
         }
         ids[0] = ids[1] = -1;
         if (n == 2 && mmStep == 0 && !mmDragging && !mmButtonDown()) { // watch this pair
@@ -4847,7 +4940,8 @@ static void magicMouseFingerRecognizer(const Finger *data, int nFingers, double 
     static const float mmAspect = 1.0f;
     static const float tapMoveMax = 0.0008f; // measured deliberate taps moved at most 0.0003
     // A quick still touch is a click. Taps measured in real use last 0.09-0.29 s (logs of 2026-11-10).
-    static const double tapMaxHold = 0.35;
+    // The Tap speed slider (ClickSpeed, 0.1 fast to 0.4 slow, default 0.25) moves the limit: 0.2 to 0.5 s, default 0.35.
+    const double tapMaxHold = MIN(MAX(clickSpeed + 0.10, 0.2), 0.5);
     // Held still armTime..armMax, a touch arms a letter (a dot appears): draw without lifting. Still longer is a
     // resting finger. ponytail: knobs; a rest that moves inside this window draws instead of scrolling.
     static const double armTime = 0.5, armMax = 1.5;

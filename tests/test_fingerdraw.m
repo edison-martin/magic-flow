@@ -289,6 +289,62 @@ int main(void) {
           }
           { double z = 0; mmPinch(NULL, 0); z = mmPinchSum; idle(0.3, NULL, 0);
             expect_if(z > 1.2, "pinch: spread into the edges keeps zooming to the end", "Pinch out"); } }
+        { // over a terminal the same pinch sends Cmd = / Cmd - steps (terminals ignore the magnify gesture)
+          struct { const char *name, *want; float a0, a1, b0, b1; int terminal, sign; } tc[] = {
+              {"pinch over a terminal: spread = bigger text", "Pinch out", 0.45f, 0.30f, 0.55f, 0.70f, 1, 1},
+              {"pinch over a terminal: close = smaller text", "Pinch in", 0.30f, 0.45f, 0.70f, 0.55f, 1, -1},
+              {"pinch elsewhere sends no keys", "Pinch out", 0.45f, 0.30f, 0.55f, 0.70f, 0, 0}};
+          for (int c = 0; c < 3; c++) {
+              reset(); jtTestOverTerminal = tc[c].terminal; mmPinchKeyCount = 0;
+              for (int i = 0; i <= 30; i++) {
+                  float t = i / 30.0f;
+                  Finger d[2] = {touch(1, tc[c].a0 + (tc[c].a1 - tc[c].a0) * t, 0.5f),
+                                 touch(2, tc[c].b0 + (tc[c].b1 - tc[c].b0) * t, 0.5f)};
+                  mmPinch(d, 2); magicMouseFingerRecognizer(d, 2, now); now += FRAME;
+              }
+              mmPinch(NULL, 0); idle(0.3, NULL, 0);
+              int k = mmPinchKeyCount, n = abs(k);
+              expect_if(tc[c].sign ? (k * tc[c].sign > 0 && n >= 2 && n <= 6) : k == 0, tc[c].name, tc[c].want);
+          }
+          { // the Pinch sensitivity slider scales it: the same spread at 2x gives more text sizes than at 1x
+            int steps[2];
+            for (int c = 0; c < 2; c++) {
+                reset(); jtTestOverTerminal = 1; pinchSpeed = c ? 2 : 1;
+                for (int i = 0; i <= 30; i++) {
+                    float t = i / 30.0f;
+                    Finger d[2] = {touch(1, 0.45f - 0.15f * t, 0.5f), touch(2, 0.55f + 0.15f * t, 0.5f)};
+                    mmPinch(d, 2); magicMouseFingerRecognizer(d, 2, now); now += FRAME;
+                }
+                mmPinch(NULL, 0); idle(0.3, NULL, 0);
+                steps[c] = mmPinchKeyCount;
+            }
+            pinchSpeed = 1;
+            expect_if(steps[1] > steps[0] && steps[0] > 0, "pinch sensitivity 2x zooms more than 1x", "Pinch out"); }
+          jtTestOverTerminal = 0; }
+        { // three fingers sideways switch desktops, once per swipe; fewer fingers or a small wobble don't
+          struct { const char *name, *want; int n, on; float dx, dy; } sw[] = {
+              {"three fingers swipe left (next desktop)", "Desktop +", 3, 1, -0.2f, 0},
+              {"three fingers swipe right (previous desktop)", "Desktop -", 3, 1, 0.2f, 0},
+              {"three fingers swipe up (not a desktop)", "Three-Swipe-Up", 3, 1, 0, 0.2f},
+              {"two fingers swipe left (no desktop)", "(nothing)", 2, 1, -0.2f, 0},
+              {"three fingers resting, small wobble (nothing)", "(nothing)", 3, 1, -0.03f, 0},
+              {"desktop swipe off: the old gesture", "Three-Swipe-Left", 3, 0, -0.2f, 0}};
+          for (int c = 0; c < 6; c++) {
+              now += 1; reset(); swipeDesktops = sw[c].on;
+              int fired = 0;
+              for (int i = 0; i <= 30; i++) {
+                  float t = i / 30.0f;
+                  Finger d[3];
+                  for (int k = 0; k < 3; k++) d[k] = touch(k + 1, 0.3f + 0.2f * k + sw[c].dx * t, 0.65f + sw[c].dy * t);
+                  id before = jtTestRecognized;
+                  gestureMagicMouseSwipeThreeFingers(d, sw[c].n, now, 0); now += FRAME;
+                  if (jtTestRecognized != before) fired++;
+              }
+              gestureMagicMouseSwipeThreeFingers(NULL, 0, now, 0);
+              if (fired > 1) jtTestRecognized = @"fired twice";
+              expect(sw[c].name, sw[c].want);
+          }
+          swipeDesktops = 1; }
         { // ring finger resting on the right side (grip) while the index taps: a click, never Next/Previous Tab
           Finger d[2] = {touch(1, 0.6, 0.5), touch(7, 0.9, 0.45)};
           float cs = clickSpeed; clickSpeed = 0.25f; reset();
@@ -330,6 +386,19 @@ int main(void) {
         idle(0.3, NULL, 0);
         reset(); tap(L_[0], NULL, 0); idle(0.4, NULL, 0); tap(L_[0], NULL, 0);
         expect("two taps 0.5 s apart (two clicks, not double)", "Click");
+        { // the Tap speed slider sets how long a touch may last and still click
+          struct { const char *name, *want; float speed, held; } ts[] = {
+              {"tap speed default: a 0.30 s touch clicks", "Click", 0.25f, 0.30f},
+              {"tap speed default: a 0.42 s touch doesn't", "(nothing)", 0.25f, 0.42f},
+              {"tap speed fast: a 0.30 s touch doesn't click", "(nothing)", 0.10f, 0.30f},
+              {"tap speed slow: a 0.42 s touch clicks", "Click", 0.40f, 0.42f}};
+          for (int c = 0; c < 4; c++) {
+              idle(1, NULL, 0); reset(); clickSpeed = ts[c].speed;
+              for (double t0 = now; now - t0 < ts[c].held; ) frame(1, L_[0], NULL, 0);
+              idle(0.3, NULL, 0);
+              expect(ts[c].name, ts[c].want);
+          }
+          clickSpeed = 0.25f; }
         reset(); tap(L_[0], NULL, 0); idle(0.8, NULL, 0); frame(1, L_[0], NULL, 0); jtTestPointer.x += 10; frame(1, L_[0], NULL, 0); idle(0.3, NULL, 0);
         expect("touch 0.9 s after a tap, mouse moves at once (one-touch drag)", "Drag released");
         reset(); hold(L_[0], NULL, 0); jtTestPointer.x += 30; frame(1, L_[0], NULL, 0); idle(0.6, NULL, 0);

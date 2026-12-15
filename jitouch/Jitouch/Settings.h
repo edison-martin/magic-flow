@@ -42,6 +42,10 @@ extern int mmEdgeMode[4];
 // Speed tab of Magic Flow Settings. pointerSpeed: 0 leaves macOS's own speed alone, else the System Settings
 // tracking-speed number (its slider stops at 3). scrollSpeed: multiplier on every scroll, 1 = normal.
 extern float pointerSpeed, scrollSpeed;
+// pinchSpeed: multiplier on pinch to zoom (and on the text-size steps it sends to terminals), 1 = normal.
+extern float pinchSpeed;
+// swipeDesktops: three fingers swiped sideways on the mouse switch desktops.
+extern int swipeDesktops;
 void applyPointerSpeed(void);
 void scaleScroll(CGEventRef event, double k);
 
