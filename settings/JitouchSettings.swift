@@ -71,7 +71,6 @@ final class Store: ObservableObject {
     @Published var scrollSpeed = 1.0 // ScrollSpeed: scroll multiplier
     @Published var pinchSpeed = 1.0 // PinchSpeed: pinch-to-zoom multiplier
     @Published var tapSpeed = 0.25 // 0.5 - ClickSpeed, as the old Jitouch panel stored it: higher is faster
-    @Published var sensitivity = 4.6666 // Sensitivity: how firmly a tap must touch (Jitouch default)
 
     init() {
         let p = Prefs.all()
@@ -84,7 +83,6 @@ final class Store: ObservableObject {
         scrollSpeed = (p["ScrollSpeed"] as? NSNumber)?.doubleValue ?? 1
         pinchSpeed = (p["PinchSpeed"] as? NSNumber)?.doubleValue ?? 1
         tapSpeed = 0.5 - ((p["ClickSpeed"] as? NSNumber)?.doubleValue ?? 0.25)
-        sensitivity = (p["Sensitivity"] as? NSNumber)?.doubleValue ?? 4.6666
         let modes = p["EdgeModes"] as? [String: Any]
         edgeModes = edgeNames.enumerated().map { i, n in (modes?[n] as? NSNumber)?.intValue ?? (i == 0 ? 1 : 0) }
     }
@@ -294,15 +292,12 @@ struct SpeedView: View {
                 Text("How much a two-finger pinch on the mouse zooms, or changes the text size in terminals. 1× is normal.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section { // same ranges as the original Jitouch panel (prefpane/Base.lproj/JitouchPref.xib)
+            Section { // same range as the original Jitouch panel (prefpane/Base.lproj/JitouchPref.xib)
                 Slider(value: $store.tapSpeed, in: 0.1...0.4) { Text("Tap speed") }
                     minimumValueLabel: { Text("Slow") } maximumValueLabel: { Text("Fast") }
                     onEditingChanged: { if !$0 { Prefs.set("ClickSpeed", 0.5 - store.tapSpeed) } }
-                Slider(value: $store.sensitivity, in: 4...10) { Text("Sensitivity") }
-                    minimumValueLabel: { Text("Light") } maximumValueLabel: { Text("Firm") }
-                    onEditingChanged: { if !$0 { Prefs.set("Sensitivity", store.sensitivity) } }
             } footer: {
-                Text("Tap gestures: how fast a tap must be, and how firmly a finger must touch to count.")
+                Text("How quickly a finger must lift to count as a tap. Slow accepts longer touches.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

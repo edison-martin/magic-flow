@@ -4924,7 +4924,8 @@ static void magicMouseFingerRecognizer(const Finger *data, int nFingers, double 
     static const float mmAspect = 1.0f;
     static const float tapMoveMax = 0.0008f; // measured deliberate taps moved at most 0.0003
     // A quick still touch is a click. Taps measured in real use last 0.09-0.29 s (logs of 2026-11-10).
-    static const double tapMaxHold = 0.35;
+    // The Tap speed slider (ClickSpeed, 0.1 fast to 0.4 slow, default 0.25) moves the limit: 0.2 to 0.5 s, default 0.35.
+    const double tapMaxHold = MIN(MAX(clickSpeed + 0.10, 0.2), 0.5);
     // Held still armTime..armMax, a touch arms a letter (a dot appears): draw without lifting. Still longer is a
     // resting finger. ponytail: knobs; a rest that moves inside this window draws instead of scrolling.
     static const double armTime = 0.5, armMax = 1.5;

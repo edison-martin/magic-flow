@@ -362,6 +362,19 @@ int main(void) {
         idle(0.3, NULL, 0);
         reset(); tap(L_[0], NULL, 0); idle(0.4, NULL, 0); tap(L_[0], NULL, 0);
         expect("two taps 0.5 s apart (two clicks, not double)", "Click");
+        { // the Tap speed slider sets how long a touch may last and still click
+          struct { const char *name, *want; float speed, held; } ts[] = {
+              {"tap speed default: a 0.30 s touch clicks", "Click", 0.25f, 0.30f},
+              {"tap speed default: a 0.42 s touch doesn't", "(nothing)", 0.25f, 0.42f},
+              {"tap speed fast: a 0.30 s touch doesn't click", "(nothing)", 0.10f, 0.30f},
+              {"tap speed slow: a 0.42 s touch clicks", "Click", 0.40f, 0.42f}};
+          for (int c = 0; c < 4; c++) {
+              idle(1, NULL, 0); reset(); clickSpeed = ts[c].speed;
+              for (double t0 = now; now - t0 < ts[c].held; ) frame(1, L_[0], NULL, 0);
+              idle(0.3, NULL, 0);
+              expect(ts[c].name, ts[c].want);
+          }
+          clickSpeed = 0.25f; }
         reset(); tap(L_[0], NULL, 0); idle(0.8, NULL, 0); frame(1, L_[0], NULL, 0); jtTestPointer.x += 10; frame(1, L_[0], NULL, 0); idle(0.3, NULL, 0);
         expect("touch 0.9 s after a tap, mouse moves at once (one-touch drag)", "Drag released");
         reset(); hold(L_[0], NULL, 0); jtTestPointer.x += 30; frame(1, L_[0], NULL, 0); idle(0.6, NULL, 0);

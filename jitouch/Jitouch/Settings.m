@@ -216,7 +216,6 @@ static int notSynchronize;
     //General
     [Settings setKey:@"enAll" withInt:1];
     [Settings setKey:@"ClickSpeed" withFloat:0.25];
-    [Settings setKey:@"Sensitivity" withFloat:4.6666];
     [Settings setKey:@"ShowIcon" withInt:1];
     [Settings setKey:@"Revision" withInt:kCurrentRevision];
     [Settings setKey:@"LogLevel" withInt:0];
@@ -259,7 +258,8 @@ static int notSynchronize;
     // Missing means on: only the original prefpane wrote these defaults, and Magic Flow installs without it.
     enAll = [settings objectForKey:@"enAll"] ? [[settings objectForKey:@"enAll"] intValue] : 1;
     clickSpeed = [[settings objectForKey:@"ClickSpeed"] floatValue];
-    stvt = [[settings objectForKey:@"Sensitivity"] floatValue];
+    if (clickSpeed <= 0) clickSpeed = 0.25; // never saved: Jitouch's default
+    stvt = 4.6666; // fixed at Jitouch's default: it compares contact size, and the mouse can't measure pressure
     logLevel = [[settings objectForKey:@"LogLevel"] intValue];
 
     //Trackpad
