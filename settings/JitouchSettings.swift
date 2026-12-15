@@ -69,6 +69,8 @@ final class Store: ObservableObject {
     @Published var drawOnMouse = false // enCharRegMM in Settings.m: letters on the Magic Mouse, off on a fresh install
     @Published var pointerSpeed = 0.0 // PointerSpeed: 0 leaves macOS's speed alone (Settings.h)
     @Published var scrollSpeed = 1.0 // ScrollSpeed: scroll multiplier
+    @Published var tapSpeed = 0.25 // 0.5 - ClickSpeed, as the old Jitouch panel stored it: higher is faster
+    @Published var sensitivity = 4.6666 // Sensitivity: how firmly a tap must touch (Jitouch default)
 
     init() {
         let p = Prefs.all()
@@ -79,6 +81,8 @@ final class Store: ObservableObject {
         drawOnMouse = (p["enCharRegMM"] as? NSNumber)?.boolValue ?? false
         pointerSpeed = (p["PointerSpeed"] as? NSNumber)?.doubleValue ?? 0
         scrollSpeed = (p["ScrollSpeed"] as? NSNumber)?.doubleValue ?? 1
+        tapSpeed = 0.5 - ((p["ClickSpeed"] as? NSNumber)?.doubleValue ?? 0.25)
+        sensitivity = (p["Sensitivity"] as? NSNumber)?.doubleValue ?? 4.6666
         let modes = p["EdgeModes"] as? [String: Any]
         edgeModes = edgeNames.enumerated().map { i, n in (modes?[n] as? NSNumber)?.intValue ?? (i == 0 ? 1 : 0) }
     }
@@ -278,6 +282,17 @@ struct SpeedView: View {
                 Text(String(format: "%.1f×", store.scrollSpeed)).monospacedDigit()
             } footer: {
                 Text("Multiplies every scroll, from the mouse and the trackpad. 1× is normal.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section { // same ranges as the original Jitouch panel (prefpane/Base.lproj/JitouchPref.xib)
+                Slider(value: $store.tapSpeed, in: 0.1...0.4) { Text("Tap speed") }
+                    minimumValueLabel: { Text("Slow") } maximumValueLabel: { Text("Fast") }
+                    onEditingChanged: { if !$0 { Prefs.set("ClickSpeed", 0.5 - store.tapSpeed) } }
+                Slider(value: $store.sensitivity, in: 4...10) { Text("Sensitivity") }
+                    minimumValueLabel: { Text("Light") } maximumValueLabel: { Text("Firm") }
+                    onEditingChanged: { if !$0 { Prefs.set("Sensitivity", store.sensitivity) } }
+            } footer: {
+                Text("Tap gestures: how fast a tap must be, and how firmly a finger must touch to count.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
