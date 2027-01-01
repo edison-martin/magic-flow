@@ -4562,7 +4562,10 @@ static void mmPost(CGEventType type, CGPoint at, CGMouseButton button, int click
     CGEventRef e = CGEventCreateMouseEvent(NULL, type, at, button);
     CGEventSetIntegerValueField(e, kCGMouseEventClickState, clickState);
     CGEventSetIntegerValueField(e, kCGEventSourceUserData, mmSynthMark);
-    CGEventPost(kCGSessionEventTap, e);
+    // HID level, like the real button: the window server then holds the button down itself, so edge resizing and
+    // everything else it handles sees a real drag. Posted at the session level, it never saw the press and a touch
+    // drag on a window edge did nothing (2027-01-01).
+    CGEventPost(kCGHIDEventTap, e);
     CFRelease(e);
 }
 
