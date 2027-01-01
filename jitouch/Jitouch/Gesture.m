@@ -1022,9 +1022,14 @@ static void doCommand(NSString *gesture, int device) {
                             NSString *script = [NSString stringWithFormat:@"osascript \"%@\"", [openFilePath stringByStandardizingPath]];
                             NSArray *shArgs = [NSArray arrayWithObjects:@"-c", script, @"", nil];
                             [NSTask launchedTaskWithLaunchPath:@"/bin/sh" arguments:shArgs];
+                        } else if ([extension isEqualToString:@"app"]) {
+                            // Like a Dock click: also opens a window when the app is running with none open, which
+                            // openFile: (only brings it forward) didn't.
+                            [[NSWorkspace sharedWorkspace] openApplicationAtURL:[NSURL fileURLWithPath:openFilePath]
+                                configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
                         } else {
-                               [[NSWorkspace sharedWorkspace] openFile:openFilePath];
-                           }
+                            [[NSWorkspace sharedWorkspace] openFile:openFilePath];
+                        }
                     } else {
                         NSAlert *alert = [[NSAlert alloc] init];
                         [alert setMessageText:[NSString stringWithFormat:@"Can't open the file \"%@\"", openFilePath]];
