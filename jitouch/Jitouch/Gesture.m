@@ -885,7 +885,10 @@ static void doCommand(NSString *gesture, int device) {
                 [keyUtil simulateKey:@"S" ShftDown:NO CtrlDown:NO AltDown:NO CmdDown:YES];
             } else if ([command isEqualToString:@"Launch Finder"]) {
                 NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-                [[NSWorkspace sharedWorkspace] launchApplication:@"Finder"];
+                // Like a Dock click: brings Finder forward and opens a window when none is open. The old
+                // launchApplication: only activated Finder, which is always running, so nothing showed.
+                [[NSWorkspace sharedWorkspace] openApplicationAtURL:[NSURL fileURLWithPath:@"/System/Library/CoreServices/Finder.app"]
+                    configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
                 [pool release];
             } else if ([command isEqualToString:@"Launch Browser"]) {
                 NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];

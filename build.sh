@@ -14,8 +14,16 @@ tools/fetch-template.sh
 tests/run.sh
 
 # Signing: a stable local identity keeps the Accessibility permission across rebuilds; ad-hoc ("-") loses it every rebuild.
-SIGN_ID=-
+SIGN_ID=- KC_ARGS=()
 security find-identity -p codesigning 2>/dev/null | grep -q '"Jitouch Local Signing"' && SIGN_ID="Jitouch Local Signing"
+# A keychain of its own (make-signing-identity.sh) signs without the login session, so SSH and background
+# builds keep the same signature as Terminal builds.
+KC=~/Library/Keychains/magic-flow-signing.keychain-db
+if [[ -f $KC && -f ~/.config/magic-flow/keychain-pass ]]; then
+  security unlock-keychain -p "$(cat ~/.config/magic-flow/keychain-pass)" $KC
+  SIGN_ID=$(security find-identity -p codesigning $KC | awk '/Jitouch Local Signing/ {print $2; exit}')
+  KC_ARGS=(--keychain $KC)
+fi
 echo "Signing with: $SIGN_ID"
 
 # 1. Compile the app executable (Apple Silicon).
@@ -45,7 +53,7 @@ cp $B/AppIcon.icns "$A/Contents/Resources/jitouchicon.icns"
 plutil -replace CFBundleShortVersionString -string "2.82.1-fingerdraw" "$A/Contents/Info.plist"
 plutil -replace CFBundleName -string "Magic Flow" "$A/Contents/Info.plist"
 plutil -replace CFBundleDisplayName -string "Magic Flow" "$A/Contents/Info.plist"
-codesign --force --deep --sign "$SIGN_ID" "$A"
+codesign --force --deep --sign "$SIGN_ID" $KC_ARGS "$A"
 codesign --verify --deep --strict "$A"
 
 # 3b. Magic Flow Settings: the letters and edge-slider window (settings/JitouchSettings.swift).
@@ -58,7 +66,7 @@ for kv in CFBundleIdentifier:com.jitouch.Settings CFBundleName:"Magic Flow Setti
           CFBundleIconFile:AppIcon CFBundlePackageType:APPL LSMinimumSystemVersion:13.0 CFBundleShortVersionString:1.0; do
   plutil -insert "${kv%%:*}" -string "${kv#*:}" "$S/Contents/Info.plist"
 done
-codesign --force --sign "$SIGN_ID" "$S"
+codesign --force --sign "$SIGN_ID" $KC_ARGS "$S"
 
 [[ "${1:-}" == "--no-install" ]] && { echo "Built $A"; exit 0; }
 
