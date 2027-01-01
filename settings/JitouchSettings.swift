@@ -67,7 +67,9 @@ final class Store: ObservableObject {
     @Published var letters: [LetterRow] = []
     @Published var edgeModes = [1, 0, 0, 0]
     @Published var drawOnMouse = false // enCharRegMM in Settings.m: letters on the Magic Mouse, off on a fresh install
-    @Published var pointerSpeed = 0.0 // PointerSpeed: 0 leaves macOS's speed alone (Settings.h)
+    @Published var pointerSpeed = 0.0 // PointerSpeed: acceleration, 0 leaves macOS's pointer alone (Settings.h)
+    @Published var pointerScale = 1.0 // PointerScale: speed multiplier, 1 = macOS's own
+    @Published var pointerAccelOff = false // PointerAccelOff: no acceleration
     @Published var scrollSpeed = 1.0 // ScrollSpeed: scroll multiplier
     @Published var tapSpeed = 0.25 // 0.5 - ClickSpeed, as the old Jitouch panel stored it: higher is faster
     @Published var sensitivity = 4.6666 // Sensitivity: how firmly a tap must touch (Jitouch default)
@@ -80,6 +82,8 @@ final class Store: ObservableObject {
         }
         drawOnMouse = (p["enCharRegMM"] as? NSNumber)?.boolValue ?? false
         pointerSpeed = (p["PointerSpeed"] as? NSNumber)?.doubleValue ?? 0
+        pointerScale = (p["PointerScale"] as? NSNumber)?.doubleValue ?? 1
+        pointerAccelOff = (p["PointerAccelOff"] as? NSNumber)?.boolValue ?? false
         scrollSpeed = (p["ScrollSpeed"] as? NSNumber)?.doubleValue ?? 1
         tapSpeed = 0.5 - ((p["ClickSpeed"] as? NSNumber)?.doubleValue ?? 0.25)
         sensitivity = (p["Sensitivity"] as? NSNumber)?.doubleValue ?? 4.6666
@@ -264,16 +268,24 @@ struct SpeedView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Set pointer speed here", isOn: Binding(
+                Toggle("Set Magic Mouse pointer here", isOn: Binding(
                     get: { store.pointerSpeed > 0 },
                     set: { store.pointerSpeed = $0 ? 3 : 0; Prefs.set("PointerSpeed", store.pointerSpeed) }))
                 if store.pointerSpeed > 0 {
-                    Slider(value: $store.pointerSpeed, in: 0.5...20, step: 0.5) { Text("Pointer speed") }
-                        onEditingChanged: { if !$0 { Prefs.set("PointerSpeed", store.pointerSpeed) } }
-                    Text(String(format: "%.1f", store.pointerSpeed)).monospacedDigit()
+                    Slider(value: $store.pointerScale, in: 0.5...10, step: 0.25) { Text("Pointer speed") }
+                        onEditingChanged: { if !$0 { Prefs.set("PointerScale", store.pointerScale) } }
+                    Text(String(format: "%.2f×", store.pointerScale)).monospacedDigit()
+                    Toggle("Pointer acceleration", isOn: Binding(
+                        get: { !store.pointerAccelOff },
+                        set: { store.pointerAccelOff = !$0; Prefs.set("PointerAccelOff", store.pointerAccelOff ? 1 : 0) }))
+                    if !store.pointerAccelOff {
+                        Slider(value: $store.pointerSpeed, in: 0.5...20, step: 0.5) { Text("Acceleration") }
+                            onEditingChanged: { if !$0 { Prefs.set("PointerSpeed", store.pointerSpeed) } }
+                        Text(String(format: "%.1f", store.pointerSpeed)).monospacedDigit()
+                    }
                 }
             } footer: {
-                Text("System Settings stops at 3. Turn this off to go back to the System Settings speed.")
+                Text("Speed: how far the pointer moves for the same hand movement, 1× is normal. Acceleration: extra distance when you move fast; off makes movement exactly follow your hand. System Settings' tracking speed is the acceleration number and stops at 3. Turn the top switch off to go back to System Settings. Other mice are left alone.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {

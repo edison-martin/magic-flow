@@ -41,33 +41,45 @@ int enHanded;
 int enMMAll;
 int enMMHanded;
 int mmEdgeMode[4] = {1, 0, 0, 0}; // front edge is volume until the settings say otherwise
-float pointerSpeed, scrollSpeed = 1;
+float pointerSpeed, pointerScale = 1, scrollSpeed = 1;
+int pointerAccelOff;
 
-// Sets every mouse's acceleration with the public HID client API (IOKit hidsystem/IOHIDServiceClient.h): the same
-// HIDMouseAcceleration value System Settings writes, 16.16 fixed point (3.0 read back as 196608 on 2026-12-02).
-// macOS can reset it when a mouse reconnects, so the app delegate calls this again every few seconds.
+// Sets the Magic Mouse's pointer with the public HID client API (IOKit hidsystem/IOHIDServiceClient.h), the way
+// LinearMouse does (Modules/PointerKit PointerDevice.swift): acceleration is HIDMouseAcceleration, the value System
+// Settings writes, 16.16 fixed point (3.0 read back as 196608 on 2026-12-02), -1 = none; speed is HIDPointerResolution
+// (dots per inch, 400 = macOS's own, lower = faster), and acceleration is written again after it so it takes effect.
+// macOS can reset these when a mouse reconnects, so the app delegate calls this again every few seconds.
 void applyPointerSpeed(void) {
-    static int wasSet;
-    if (pointerSpeed <= 0 && !wasSet) return; // never touched: leave macOS's speed alone
-    double v = pointerSpeed;
-    if (v <= 0) { // turned off: hand back the System Settings speed
+    static int wasSet, wasScaled;
+    if (pointerSpeed <= 0 && !wasSet) return; // never touched: leave macOS's pointer alone
+    double accel = pointerAccelOff ? -1 : pointerSpeed, scale = pointerScale > 0 ? pointerScale : 1;
+    if (pointerSpeed <= 0) { // turned off: hand back the System Settings speed
         id sys = [[NSUserDefaults standardUserDefaults] objectForKey:@"com.apple.mouse.scaling"];
         wasSet = 0;
-        if (!sys) return;
-        v = [sys doubleValue];
+        accel = sys ? [sys doubleValue] : 1;
+        scale = 1;
     }
+    int setRes = scale != 1 || wasScaled;
     IOHIDEventSystemClientRef client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault);
     if (!client) return;
     CFArrayRef services = IOHIDEventSystemClientCopyServices(client);
-    NSNumber *fixed = [NSNumber numberWithLong:lround(v * 65536)];
-    // macOS 27 keeps the Magic Mouse's speed on an Apple vendor-page service (page 0xFF00, usage 11), not on its
-    // Generic Desktop mouse service, which ignores the value (read back empty on 2027-01-01). Set both.
-    for (id s in (NSArray *)services)
-        if (IOHIDServiceClientConformsTo((IOHIDServiceClientRef)s, kHIDPage_GenericDesktop, kHIDUsage_GD_Mouse) ||
-            IOHIDServiceClientConformsTo((IOHIDServiceClientRef)s, 0xFF00, 0x0B))
-            IOHIDServiceClientSetProperty((IOHIDServiceClientRef)s, CFSTR(kIOHIDMouseAccelerationType), (CFNumberRef)fixed);
+    NSNumber *fixedAccel = [NSNumber numberWithLong:lround(accel * 65536)];
+    NSNumber *fixedRes = [NSNumber numberWithLong:lround(fmin(1995, fmax(10, 400 / scale)) * 65536)];
+    // macOS 27 keeps the Magic Mouse's settings on an Apple vendor-page service (page 0xFF00, usage 11); its Generic
+    // Desktop mouse service ignores them (read back empty on 2027-01-01), older macOS uses that one. Other mice are
+    // left to macOS or an app like LinearMouse, which would otherwise fight over them.
+    for (id o in (NSArray *)services) {
+        IOHIDServiceClientRef s = (IOHIDServiceClientRef)o;
+        NSNumber *vendor = [(id)IOHIDServiceClientCopyProperty(s, CFSTR("VendorID")) autorelease];
+        if (!IOHIDServiceClientConformsTo(s, 0xFF00, 0x0B) &&
+            !(IOHIDServiceClientConformsTo(s, kHIDPage_GenericDesktop, kHIDUsage_GD_Mouse) && [vendor intValue] == 0x4C))
+            continue;
+        if (setRes) IOHIDServiceClientSetProperty(s, CFSTR("HIDPointerResolution"), (CFNumberRef)fixedRes);
+        IOHIDServiceClientSetProperty(s, CFSTR(kIOHIDMouseAccelerationType), (CFNumberRef)fixedAccel);
+    }
     if (services) CFRelease(services);
     CFRelease(client);
+    wasScaled = scale != 1;
     if (pointerSpeed > 0) wasSet = 1;
 }
 
@@ -278,6 +290,8 @@ static int notSynchronize;
         for (int i = 0; i < 4; i++) { int m = [[edges objectForKey:names[i]] intValue]; mmEdgeMode[i] = m >= 0 && m <= 6 ? m : 0; }
     }
     pointerSpeed = [[settings objectForKey:@"PointerSpeed"] floatValue];
+    pointerScale = [settings objectForKey:@"PointerScale"] ? [[settings objectForKey:@"PointerScale"] floatValue] : 1;
+    pointerAccelOff = [[settings objectForKey:@"PointerAccelOff"] intValue];
     scrollSpeed = [settings objectForKey:@"ScrollSpeed"] ? [[settings objectForKey:@"ScrollSpeed"] floatValue] : 1;
     if (scrollSpeed <= 0) scrollSpeed = 1;
     applyPointerSpeed();

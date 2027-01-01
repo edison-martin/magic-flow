@@ -39,9 +39,12 @@ extern int enMMHanded;
 // Magic Mouse edge sliders, indexed front, back, left, right: 0 off, 1 volume, 2 brightness, 3 tabs,
 // 4 zoom, 5 undo/redo, 6 desktops (mmEdgeStep in Gesture.m).
 extern int mmEdgeMode[4];
-// Speed tab of Magic Flow Settings. pointerSpeed: 0 leaves macOS's own speed alone, else the System Settings
-// tracking-speed number (its slider stops at 3). scrollSpeed: multiplier on every scroll, 1 = normal.
-extern float pointerSpeed, scrollSpeed;
+// Speed tab of Magic Flow Settings, Magic Mouse only. pointerSpeed (pref PointerSpeed): 0 leaves macOS's pointer
+// settings alone, else the acceleration number, which System Settings calls tracking speed (its slider stops at 3).
+// pointerScale (PointerScale): speed multiplier through the pointer resolution, 1 = macOS's own. pointerAccelOff
+// (PointerAccelOff): 1 = no acceleration, movement exactly proportional. scrollSpeed: multiplier on every scroll.
+extern float pointerSpeed, pointerScale, scrollSpeed;
+extern int pointerAccelOff;
 void applyPointerSpeed(void);
 void scaleScroll(CGEventRef event, double k);
 
