@@ -60,8 +60,11 @@ void applyPointerSpeed(void) {
     if (!client) return;
     CFArrayRef services = IOHIDEventSystemClientCopyServices(client);
     NSNumber *fixed = [NSNumber numberWithLong:lround(v * 65536)];
+    // macOS 27 keeps the Magic Mouse's speed on an Apple vendor-page service (page 0xFF00, usage 11), not on its
+    // Generic Desktop mouse service, which ignores the value (read back empty on 2027-01-01). Set both.
     for (id s in (NSArray *)services)
-        if (IOHIDServiceClientConformsTo((IOHIDServiceClientRef)s, kHIDPage_GenericDesktop, kHIDUsage_GD_Mouse))
+        if (IOHIDServiceClientConformsTo((IOHIDServiceClientRef)s, kHIDPage_GenericDesktop, kHIDUsage_GD_Mouse) ||
+            IOHIDServiceClientConformsTo((IOHIDServiceClientRef)s, 0xFF00, 0x0B))
             IOHIDServiceClientSetProperty((IOHIDServiceClientRef)s, CFSTR(kIOHIDMouseAccelerationType), (CFNumberRef)fixed);
     if (services) CFRelease(services);
     CFRelease(client);
