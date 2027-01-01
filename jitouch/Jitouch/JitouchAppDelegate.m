@@ -250,6 +250,12 @@ void languageChanged(CFNotificationCenterRef center, void *observer, CFStringRef
     [[[NSWorkspace sharedWorkspace] notificationCenter] addObserver:self selector:@selector(wokeUp:) name:NSWorkspaceDidWakeNotification object: NULL];
     // shortcut: polls instead of watching for a mouse reconnect or wake; a HID matching callback is the upgrade if 5 s lag matters
     [NSTimer scheduledTimerWithTimeInterval:5 repeats:YES block:^(NSTimer *t) { applyPointerSpeed(); }];
+    // LinearMouse rewrites every mouse's pointer settings when the front app changes: put ours back right after it.
+    [[[NSWorkspace sharedWorkspace] notificationCenter] addObserverForName:NSWorkspaceDidActivateApplicationNotification
+        object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ applyPointerSpeed(); });
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ applyPointerSpeed(); });
+        }];
 
     //CFNotificationCenterAddObserver(CFNotificationCenterGetDistributedCenter(), self, languageChanged, kTISNotifySelectedKeyboardInputSourceChanged, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
 }
