@@ -5212,8 +5212,12 @@ static void magicMouseFingerRecognizer(const Finger *data, int nFingers, double 
 #ifdef JITOUCH_TEST
         jtTestRecognized = @"Drag";
 #else
-        // Press where the pointer is now: posting at the older touch point yanks the real cursor back there.
-        mmPost(kCGEventLeftMouseDown, mmPointer(), kCGMouseButtonLeft, 1);
+        // Press where the finger landed, which is what it aimed at (a window edge's resize zone is a few px wide, and
+        // the pointer is already tapDragPx or, at high acceleration, hundreds of px past it by now), then drag straight
+        // to where the pointer is, so the cursor doesn't stay yanked back (2027-01-01).
+        CGPoint now = mmPointer();
+        mmPost(kCGEventLeftMouseDown, touchPtr, kCGMouseButtonLeft, 1);
+        mmPost(kCGEventLeftMouseDragged, now, kCGMouseButtonLeft, 1);
 #endif
         mmDragScrollSum = 0;
         mmDragging = 1; // only after the press is out, so no drag move can precede it
