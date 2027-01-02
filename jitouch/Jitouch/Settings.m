@@ -65,6 +65,42 @@ static double magicMouseNativeResolution(void) {
     return dpi;
 }
 
+// LinearMouse resets every mouse it has no settings for to the system's pointer speed whenever the front app or
+// the mouse in use changes (77 times in 6 minutes with a second mouse, 2027-01-02), undoing ours for up to 5 s each
+// time. So give it the same Magic Mouse settings: one scheme for Apple mice in ~/.config/linearmouse/linearmouse.json
+// (its own format, Documentation/Configuration.md), which it reloads on change. Written only when it differs, and
+// only if LinearMouse's config exists; removed when the Speed tab's pointer switch is off.
+static void syncLinearMouse(void) {
+    NSString *path = [@"~/.config/linearmouse/linearmouse.json" stringByExpandingTildeInPath];
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data) return;
+    NSMutableDictionary *conf = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:NULL];
+    if (![conf isKindOfClass:[NSDictionary class]]) return;
+    NSMutableArray *schemes = [conf objectForKey:@"schemes"];
+    if (![schemes isKindOfClass:[NSArray class]]) { schemes = [NSMutableArray array]; [conf setObject:schemes forKey:@"schemes"]; }
+    NSArray *before = [[schemes copy] autorelease];
+    NSDictionary *match = @{@"device": @{@"vendorID": @"0x4c", @"category": @"mouse"}};
+    NSMutableArray *next = [NSMutableArray array];
+    for (id s in schemes)
+        if (![s isKindOfClass:[NSDictionary class]] || ![[s objectForKey:@"if"] isEqual:match]) [next addObject:s];
+    if (pointerSpeed > 0) {
+        NSMutableDictionary *pointer = [NSMutableDictionary dictionary];
+        if (pointerAccelOff) [pointer setObject:@YES forKey:@"disableAcceleration"];
+        else [pointer setObject:@(pointerSpeed) forKey:@"acceleration"];
+        double scale = pointerScale > 0 ? pointerScale : 1;
+        if (scale == 1) [pointer setObject:@"unset" forKey:@"speed"]; // LinearMouse restores the driver's own = our 1x
+        else { // its 0-1 speed scale: (1/dpi - 1/1200) / (1/40 - 1/1200) (Device.swift pointerSpeed(fromPointerResolution:))
+            double dpi = fmin(1995, fmax(10, magicMouseNativeResolution() / scale));
+            [pointer setObject:@(round((1 / dpi - 1.0 / 1200) / (1.0 / 40 - 1.0 / 1200) * 1e6) / 1e6) forKey:@"speed"];
+        }
+        [next addObject:@{@"if": match, @"pointer": pointer}];
+    }
+    if ([next isEqual:before]) return;
+    [conf setObject:next forKey:@"schemes"];
+    NSData *out = [NSJSONSerialization dataWithJSONObject:conf options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:NULL];
+    if (out) [out writeToFile:path atomically:YES];
+}
+
 // Sets the Magic Mouse's pointer with the public HID client API (IOKit hidsystem/IOHIDServiceClient.h), the way
 // LinearMouse does (Modules/PointerKit PointerDevice.swift): acceleration is HIDMouseAcceleration, the value System
 // Settings writes, 16.16 fixed point (3.0 read back as 196608 on 2026-12-02), -1 = none; speed is HIDPointerResolution
@@ -316,6 +352,7 @@ static int notSynchronize;
     scrollSpeed = [settings objectForKey:@"ScrollSpeed"] ? [[settings objectForKey:@"ScrollSpeed"] floatValue] : 1;
     if (scrollSpeed <= 0) scrollSpeed = 1;
     applyPointerSpeed();
+    syncLinearMouse();
 
     //Recognition
     enCharRegTP = [[settings objectForKey:@"enCharRegTP"] intValue];
